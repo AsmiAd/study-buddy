@@ -1,3 +1,5 @@
+import random
+
 INDENT = "    "
 PERSONALITY = (
     "You are an encouraging, concise Study Buddy and Flashcard Coach. "
@@ -7,36 +9,61 @@ PERSONALITY = (
 )
 
 
-def call_gpt(prompt):
-    lower_prompt = prompt.lower()
+def call_gpt(messages):
+    # 1. Track the active topic from start or topic-switch messages
+    topic = "your topic"
+    for msg in messages:
+        content = msg["content"]
+        if "Start quizzing me on:" in content:
+            after_start = content.split("Start quizzing me on:", 1)[1].strip()
+            if ". Ask the first flashcard question." in after_start:
+                after_start = after_start.split(". Ask the first flashcard question.", 1)[0].strip()
+            topic = after_start.rstrip(".")
+        elif "Switch topics to:" in content:
+            after_switch = content.split("Switch topics to:", 1)[1].strip()
+            if ". Ask the first question." in after_switch:
+                after_switch = after_switch.split(". Ask the first question.", 1)[0].strip()
+            topic = after_switch.rstrip(".")
 
-    topic = "general knowledge"
-    for line in prompt.splitlines():
-        if "start quizzing me on:" in line.lower():
-            topic = line.split(":", 1)[1].split(".")[0].strip()
-        elif "switch topics to:" in line.lower():
-            topic = line.split(":", 1)[1].split(".")[0].strip()
+    # 2. Inspect the most recent user message to determine the action
+    last_user_msg = ""
+    for msg in reversed(messages):
+        if msg["role"] == "user":
+            last_user_msg = msg["content"].strip()
+            break
 
-    if "short hint without revealing the answer" in lower_prompt:
-        return f"Hint for {topic}: Think about the core definition or key rule behind this idea."
+    lower_msg = last_user_msg.lower()
 
-    if "skip that one and ask a different question" in lower_prompt:
+    # 3. Handle 'hint' command
+    if lower_msg.startswith("give me a short hint"):
         return (
-            f"Skipped! Next {topic} flashcard: "
-            f"Name one common mistake or important detail to remember in {topic}."
+            f"Hint for {topic}: Focus on the core definition, key structure, "
+            f"or main rule behind this concept before looking at examples."
         )
 
-    if "ask the first flashcard question" in lower_prompt or "ask the first question" in lower_prompt:
-        return (
-            f"Flashcard 1 ({topic}): What is a key concept or definition in {topic}, "
-            f"and why does it matter?"
-        )
+    # 4. Handle 'skip' command -> Ask a fresh flashcard on the current topic
+    if lower_msg.startswith("skip that one"):
+        questions = [
+            f"Flashcard ({topic}): What is a core concept in {topic}, and how would you explain it simply?",
+            f"Flashcard ({topic}): Name an important rule, principle, or pattern used in {topic}.",
+            f"Flashcard ({topic}): What is a common mistake or edge case to watch out for in {topic}?",
+            f"Flashcard ({topic}): Why does {topic} matter in practice, and when is it useful?",
+            f"Flashcard ({topic}): Define a key term in {topic} and give a quick example.",
+        ]
+        return random.choice(questions)
 
-    return (
-        f"Nice effort! A strong answer on {topic} clearly states the main idea and "
-        f"gives a quick example. Next {topic} flashcard: How would you explain "
-        f"when to use this concept versus an alternative?"
-    )
+    # 5. Handle starting or switching topics
+    if lower_msg.startswith("start quizzing me on:") or lower_msg.startswith("switch topics to:"):
+        return f"Flashcard 1 ({topic}): What is a key concept or definition in {topic}, and why does it matter?"
+
+    # 6. Otherwise, respond to the user's answer and ask a follow-up flashcard
+    follow_ups = [
+        f"Next Flashcard ({topic}): Can you give a concrete example or rule that applies here?",
+        f"Next Flashcard ({topic}): What is another key concept or mechanism in {topic}?",
+        f"Next Flashcard ({topic}): When would you choose this approach over an alternative in {topic}?",
+        f"Next Flashcard ({topic}): How would you explain this idea to someone seeing {topic} for the first time?",
+    ]
+    return f"Nice work—that's a solid point on {topic}.\n\n{random.choice(follow_ups)}"
 
 
 def make_message(role, content):
@@ -74,9 +101,8 @@ def show_stats(session):
 
 
 def ask_coach(messages):
-    # Format the conversation history, call GPT, print, and record the reply
-    prompt = format_messages(messages)
-    bot_content = call_gpt(prompt).strip()
+    # Call GPT with message history, print the reply, and record it
+    bot_content = call_gpt(messages).strip()
     print(f"\nCoach: {bot_content}\n")
     bot_message = make_message("assistant", bot_content)
     messages.append(bot_message)
